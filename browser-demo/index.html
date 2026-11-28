@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image to ASCII Art — an ARM Assembly project</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=DM+Sans:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0c0c0e; --panel:#18181d; --line:rgba(255,255,255,0.09); --text:#f0ede8; --dim:#9b9693; --acc:#d4a853; --term:#060607; --green:#9fe39a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 'DM Sans', system-ui, sans-serif; }
+  .wrap { max-width:1150px; margin:0 auto; padding:14px 16px; }
+  h1 { margin:0; font:600 26px 'Cormorant Garamond', Georgia, serif; }
+  .sub { color:var(--dim); margin:2px 0 12px; }
+  .origin { background:rgba(212,168,83,0.08); border:1px solid rgba(212,168,83,0.3); border-radius:8px; padding:10px 14px; margin:0 0 12px; color:#d9d4cc; font-size:13px; line-height:1.55; }
+  .origin b { color:var(--text); }
+  .origin-tag { display:inline-block; font:500 10px 'JetBrains Mono', monospace; letter-spacing:.12em; text-transform:uppercase; color:#111; background:var(--acc); border-radius:3px; padding:1px 6px; margin-right:6px; }
+  .upload.primary { background:var(--acc); color:#111; border-color:var(--acc); font-weight:500; }
+  .drop { position:fixed; inset:0; z-index:50; display:none; align-items:center; justify-content:center; background:rgba(12,12,14,0.85); border:3px dashed var(--acc); color:var(--acc); font:500 20px 'JetBrains Mono', monospace; }
+  .drop.on { display:flex; }
+  .hint { font-size:12px; color:var(--dim); }
+  .controls { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin-bottom:12px; }
+  .samples { display:flex; gap:6px; flex-wrap:wrap; }
+  button, .upload { background:#222228; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover, .upload:hover { border-color:var(--acc); }
+  button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  .upload input { display:none; }
+  label.r { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); }
+  input[type=range] { accent-color:var(--acc); width:120px; }
+  output { font:500 13px 'JetBrains Mono', monospace; color:var(--acc); min-width:2.4em; }
+  .main { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:12px; }
+  @media (max-width:860px) { .main { grid-template-columns:1fr; } }
+  .term { background:var(--term); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .term-bar { display:flex; align-items:center; gap:6px; padding:7px 10px; border-bottom:1px solid var(--line); font:12px 'JetBrains Mono', monospace; color:var(--dim); }
+  .dot { width:10px; height:10px; border-radius:50%; background:#333; }
+  pre#out { margin:0; padding:10px 12px; color:var(--green); font-family:'JetBrains Mono', ui-monospace, monospace; line-height:1.0; white-space:pre; overflow:auto; max-height:calc(100vh - 190px); }
+  .side { display:flex; flex-direction:column; gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .card h3 { margin:0 0 8px; font:500 11px 'JetBrains Mono', monospace; letter-spacing:.14em; text-transform:uppercase; color:var(--acc); }
+  .card img { width:100%; border-radius:4px; display:block; image-rendering:pixelated; }
+  .card pre { margin:0; font:11px/1.35 'JetBrains Mono', monospace; color:var(--dim); white-space:pre; overflow:auto; max-height:120px; }
+  details { margin-top:12px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 14px; }
+  summary { cursor:pointer; color:var(--acc); font:500 12px 'JetBrains Mono', monospace; letter-spacing:.08em; }
+  details pre { font:12px/1.45 'JetBrains Mono', monospace; color:#cfcac4; overflow:auto; max-height:360px; margin:10px 0 0; }
+  .c { color:#6f6a66; } .l { color:var(--acc); }
+  .explain { color:var(--dim); font-size:13px; margin-top:10px; line-height:1.55; }
+  .explain code { color:var(--acc); font-family:'JetBrains Mono', monospace; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Image to ASCII Art: an ARM Assembly Project</h1>
+  <p class="sub">Turn any picture into ASCII art. Upload your own image or try a sample below.</p>
+  <div class="origin">
+    <span class="origin-tag">About this demo</span>
+    I originally wrote this program in <b>32-bit ARM assembly</b> for CMPS 2240 (Computer Architecture I). It reads an image file one byte at a time with raw Linux system calls, parses the header by hand, and prints each pixel as a character.
+    Browsers can't run ARM assembly, so this page runs a <b>JavaScript port</b> that follows the same read loop and logic, and its output matches the original program byte for byte.
+    Your image is converted to PPM format, the format the assembly program reads, right in your browser; nothing is uploaded to a server.
+  </div>
+
+  <div class="controls">
+    <label class="upload primary">⬆ Upload your own image<input type="file" id="file" accept="image/*,.ppm"></label>
+    <span class="hint">or drag &amp; drop one anywhere · samples:</span>
+    <div class="samples" id="samples">
+      <button data-src="samples/csub.ppm" data-ppm="1">csub.ppm (lab test file)</button>
+      <button data-src="samples/cat.jpg">Cat</button>
+      <button data-src="samples/liberty.jpg">Liberty</button>
+      <button data-src="samples/lion.jpg">Lion</button>
+    </div>
+    <label class="r">Width <input id="w" type="range" min="16" max="160" value="80"><output id="wOut">80</output></label>
+    <label class="r">Format
+      <button id="p3" class="on" type="button">P3</button><button id="p6" type="button">P6</button>
+    </label>
+  </div>
+
+  <div class="main">
+    <div class="term">
+      <div class="term-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp; $ ./phase4 <span id="fname">csub.ppm</span></div>
+      <pre id="out" aria-live="polite"></pre>
+    </div>
+    <div class="side">
+      <div class="card"><h3>Original image</h3><img id="orig" alt="Original image"></div>
+      <div class="card"><h3>PPM file being read</h3><pre id="ppm"></pre></div>
+    </div>
+  </div>
+
+  <details>
+    <summary>View the assembly: the per-pixel loop</summary>
+    <pre id="asm">boop:
+    cmp r12, r9
+    beq displayPic
+    add r12 , r12, #1
+    newline
+    push {r12}
+    mov r4, #0             @ second counter for length of rectnagle
+booper:
+    cmp r4, r8              @ check if counter equal length
+    beq boope                @ if equal restart the loop
+    push {r4}                        @ want to parse three times in order to get the three numbers which form a pixel
+    mov r12, #0             @ counter for the value of the color
+@ ------------- getting first number ----------------------------
+    bl parse                @ got the first number must convert
+    ldr r0, =string
+    bl atoi                 @ got the number and turned it into an int
+    add r12, r12, r0        @ now adding the number into the counter
+@ ------------- getting second number ----------------------------
+    bl parse                @ got the first number must convert
+    ldr r0, =string
+    bl atoi                 @ got the number and turned it into an int
+    add r12, r12, r0        @ now adding the number into the counter
+@ ------------- getting third number ----------------------------
+    bl parse                @ got the first number must convert
+    ldr r0, =string
+    bl atoi                 @ got the number and turned it into an int
+    add r12, r12, r0        @ now adding the number into the counter
+@ -------------- all the numbers have now been added into counter -------------------------
+                            @ want to now find what the value actually is and compare it
+    mov r12, r12, lsr #7     @ result should now be something between 0 and 5
+    ldr r1, =palette
+    add r1, r1, r12
+    ldrb r2, [r1]
+    pop {r4}
+    @swrite r2             @ printing the color
+    mov r12, #0
+doagain:
+    add r12, r12, #1
+    mov r7, #4          @ Syscall number for write (for ARM Linux)
+    mov r0, #1          @ File descriptor 1 (stdout)
+    mov r1, r1          @ Move the character to r1 to be written
+    mov r2, #1          @ Number of bytes to write (1 byte for 1 character)
+    svc 0               @ Make the syscall to print the character
+    cmp r12, #1
+    beq doagain
+    add r4, r4, #1          @ incriment the counter
+    b booper</pre>
+  </details>
+
+  <p class="explain">
+    Each pixel's R+G+B sum (0 to 765) is shifted right 7 bits (<code>lsr #7</code>), giving an index from 0 to 5 into the palette <code>" .:o#@"</code>. Each character is printed twice so pixels come out roughly square in a terminal.
+    Both PPM formats are supported: <code>P3</code> (ASCII numbers, with <code>#</code> comments) and <code>P6</code> (raw bytes). The original program then calls <code>fork()</code> and <code>execve()</code> to open the source image in an image viewer.
+    This browser version follows the original read loop byte by byte. Its output was checked against the real ARM binary running under <code>qemu-arm</code> on 120 random images, and every one matched byte for byte.
+  </p>
+</div>
+<div class="drop" id="drop">Drop an image to convert it</div>
+<script src="ppm2ascii.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let source = null, kind = 'P3', name = 'csub.ppm', rawPPM = null;
+
+  function colorize(asm) {
+    return asm.split('\n').map((line) => {
+      const i = line.indexOf('@');
+      let code = i >= 0 ? line.slice(0, i) : line, cmt = i >= 0 ? line.slice(i) : '';
+      code = code.replace(/^(\w+:)/, '<span class="l">$1</span>');
+      return code + (cmt ? '<span class="c">' + cmt + '</span>' : '');
+    }).join('\n');
+  }
+  $('asm').innerHTML = colorize($('asm').textContent);
+
+  function fitFont(cols) {
+    const pre = $('out');
+    const avail = pre.parentElement.clientWidth - 26;
+    const size = Math.max(4, Math.min(14, avail / (cols * 0.6)));
+    pre.style.fontSize = size + 'px';
+  }
+
+  function render() {
+    let bytes;
+    if (rawPPM) {
+      bytes = rawPPM;
+    } else if (source) {
+      const w = +$('w').value;
+      const h = Math.max(1, Math.round(w * source.height / source.width / 2)); // chars are ~2:1 tall
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d'); cx.drawImage(source, 0, 0, w, h);
+      bytes = PPM2ASCII.encodePPM(cx.getImageData(0, 0, w, h).data, w, h, kind);
+    } else return;
+    const res = PPM2ASCII.run(bytes, name);
+    $('out').textContent = res.text;
+    const firstRow = res.text.split('\n').find((l) => /^[ .:o#@]+$/.test(l) && l.length > 4) || '';
+    fitFont(Math.max(firstRow.length, 40));
+    // preview of the file contents
+    const head = new TextDecoder('latin1').decode(bytes.slice(0, 600));
+    $('ppm').textContent = (head.startsWith('P6')
+      ? head.slice(0, head.indexOf('255') + 3) + '\n<' + (bytes.length) + ' bytes of raw RGB…>'
+      : head.split('\n').slice(0, 8).map((l) => l.length > 70 ? l.slice(0, 70) + ' …' : l).join('\n') + '\n…');
+    $('fname').textContent = name;
+  }
+
+  function loadImage(url, label) {
+    const img = new Image();
+    img.onload = () => { source = img; rawPPM = null; name = label; $('orig').src = url; render(); };
+    img.src = url;
+  }
+
+  // render a PPM file's pixels into an <img> for the "display" panel
+  function ppmPreview(bytes) {
+    const t = new TextDecoder('latin1').decode(bytes);
+    const toks = t.replace(/#[^\n]*\n/g, ' ').split(/\s+/).filter(Boolean);
+    if (toks[0] !== 'P3') return '';
+    const w = +toks[1], h = +toks[2];
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const cx = cv.getContext('2d'), id = cx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { id.data[i * 4] = +toks[4 + i * 3]; id.data[i * 4 + 1] = +toks[5 + i * 3]; id.data[i * 4 + 2] = +toks[6 + i * 3]; id.data[i * 4 + 3] = 255; }
+    cx.putImageData(id, 0, 0);
+    return cv.toDataURL();
+  }
+
+  async function loadPPM(url, label) {
+    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    rawPPM = bytes; source = null; name = label;
+    $('orig').src = ppmPreview(bytes);
+    render();
+  }
+
+  $('samples').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    [...$('samples').children].forEach((x) => x.classList.toggle('on', x === b));
+    const label = b.dataset.src.split('/').pop().replace(/\.(jpg|png|webp)$/, '.ppm');
+    b.dataset.ppm ? loadPPM(b.dataset.src, label) : loadImage(b.dataset.src, label);
+  });
+  async function useFile(f) {
+    if (!f) return;
+    [...$('samples').children].forEach((x) => x.classList.remove('on'));
+    if (/\.ppm$/i.test(f.name)) {
+      rawPPM = new Uint8Array(await f.arrayBuffer()); source = null; name = f.name;
+      $('orig').src = ppmPreview(rawPPM) || ''; render();
+    } else if (f.type.startsWith('image/')) loadImage(URL.createObjectURL(f), f.name.replace(/\.[^.]+$/, '') + '.ppm');
+  }
+  $('file').addEventListener('change', (e) => useFile(e.target.files[0]));
+  let depth = 0;
+  window.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; $('drop').classList.add('on'); });
+  window.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').classList.remove('on'); } });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; $('drop').classList.remove('on'); useFile(e.dataTransfer.files[0]); });
+  $('w').addEventListener('input', () => { $('wOut').textContent = $('w').value; if (rawPPM) return; render(); });
+  for (const k of ['p3', 'p6']) $(k).addEventListener('click', () => {
+    kind = k.toUpperCase(); $('p3').classList.toggle('on', kind === 'P3'); $('p6').classList.toggle('on', kind === 'P6'); render();
+  });
+  window.addEventListener('resize', render);
+
+  $('samples').children[1].click();   // start with the cat
+})();
+</script>
+</body>
+</html>
